@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Eco Smart Dashboard</title>
+
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+<style>
+html, body {
+    margin: 0;
+    background: #0f172a;
+}
+</style>
+</head>
+
+<body>
+
+<div class="app" id="app" style="display:none;">
+
+    <div class="sidebar">
+        <div class="profile">
+            <i class="fas fa-user-circle"></i>
+            <h3 id="userName">User</h3>
+            <small id="sidebarEmail">--</small>
+        </div>
+
+        <button onclick="showSection('dashboard')">🏠 Dashboard</button>
+        <button onclick="showSection('history')">📈 History</button>
+        <button onclick="showSection('profile')">👤 Profile</button>
+
+        <button onclick="toggleDarkMode()">🌙 Dark Mode</button>
+        <button onclick="logout()">🚪 Logout</button>
+    </div>
+
+    <div class="main">
+
+        <div class="header">
+            <h1>🌱 Eco Dashboard</h1>
+        </div>
+
+        <div id="dashboard" class="section active">
+            <div class="grid">
+
+                <div class="card">
+                    <h2>⚡ Usage</h2>
+
+                    <input type="number" id="fan" placeholder="Fan Hours">
+                    <input type="number" id="ac" placeholder="AC Hours">
+                    <input type="number" id="fridge" placeholder="Fridge Hours">
+                    <input type="number" id="tv" placeholder="TV Hours">
+
+                    <button onclick="calculateEnergy()">Calculate</button>
+                    <button onclick="resetData()">Reset</button>
+                    <button onclick="toggleChartType()">Switch Chart</button>
+                    <button onclick="toggleAI()" id="aiBtn">🤖 AI Mode OFF</button>
+                </div>
+
+                <div class="card">
+                    <h2>📊 Result</h2>
+
+                    <p id="totalEnergy">--</p>
+                    <p id="bill">--</p>
+                    <p id="suggestion">--</p>
+
+                    <canvas id="energyChart"></canvas>
+
+                    <button onclick="downloadReport()">📄 Download PDF Report</button>
+                    <button onclick="speakReport()">🔊 Speak Report</button>
+                    <button onclick="stopVoice()">🔇 Stop Voice</button>
+                </div>
+
+            </div>
+        </div>
+
+        <div id="historySection" class="section">
+            <div class="card">
+                <h2>📈 History</h2>
+                <canvas id="historyChart"></canvas>
+            </div>
+        </div>
+
+        <div id="profileSection" class="section">
+            <div class="card">
+                <h2>👤 Profile</h2>
+
+                <p id="profileName">Name: --</p>
+                <p id="profileEmail">Email: --</p>
+                <p id="profileDOB">DOB: --</p>
+                <p id="profilePlace">Place: --</p>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCDS5mhb5rWORRNEP8w45n4M2jtfgaX2bc",
+  authDomain: "ecoenergydashboard.firebaseapp.com",
+  projectId: "ecoenergydashboard",
+  storageBucket: "ecoenergydashboard.appspot.com",
+  messagingSenderId: "1066224264339",
+  appId: "1:1066224264339:web:4b46a22b2ec02425a01966"
+};
+
+if (!firebase.apps.length) {
+    firebase.initializeApp(firebaseConfig);
+}
+
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+let currentUser = null;
+let authLoaded = false;
+</script>
+
+<script>
+auth.onAuthStateChanged(async (user) => {
+
+    if (authLoaded) return;
+    authLoaded = true;
+
+    if (!user) {
+        window.location.href = "login.html";
+        return;
+    }
+
+    currentUser = user;
+    document.getElementById("app").style.display = "flex";
+
+    await loadUserProfile(user);
+
+    if (typeof initApp === "function") {
+        initApp();
+    }
+});
+
+async function loadUserProfile(user) {
+    if (!user) return;
+
+    document.getElementById("userName").innerText = "Loading...";
+    document.getElementById("sidebarEmail").innerText = user.email || "--";
+
+    try {
+        let data = null;
+
+        const uidDoc = await db.collection("users").doc(user.uid).get();
+
+        if (uidDoc.exists) {
+            data = uidDoc.data();
+        } else {
+            const emailQuery = await db.collection("users")
+                .where("email", "==", user.email)
+                .limit(1)
+                .get();
+
+            if (!emailQuery.empty) {
+                data = emailQuery.docs[0].data();
+            }
+        }
+
+        if (data) {
+            const name = data.name || "--";
+            const email = data.email || user.email || "--";
+            const dob = data.dob || "--";
+            const place = data.place || "--";
+
+            document.getElementById("userName").innerText = name !== "--" ? name : email;
+            document.getElementById("sidebarEmail").innerText = email;
+
+            document.getElementById("profileName").innerText = "Name: " + name;
+            document.getElementById("profileEmail").innerText = "Email: " + email;
+            document.getElementById("profileDOB").innerText = "DOB: " + dob;
+            document.getElementById("profilePlace").innerText = "Place: " + place;
+        } else {
+            document.getElementById("userName").innerText = user.email || "User";
+            document.getElementById("sidebarEmail").innerText = user.email || "--";
+
+            document.getElementById("profileName").innerText = "Name: --";
+            document.getElementById("profileEmail").innerText = "Email: " + (user.email || "--");
+            document.getElementById("profileDOB").innerText = "DOB: --";
+            document.getElementById("profilePlace").innerText = "Place: --";
+
+            console.log("No profile found for UID/email:", user.uid, user.email);
+        }
+
+    } catch (err) {
+        console.log("Firestore error:", err);
+
+        document.getElementById("userName").innerText = user.email || "User";
+        document.getElementById("sidebarEmail").innerText = user.email || "--";
+        document.getElementById("profileEmail").innerText = "Email: " + (user.email || "--");
+    }
+}
+
+function logout() {
+    auth.signOut().then(() => {
+        window.location.href = "login.html";
+    });
+}
+
+async function showSection(section) {
+    document.querySelectorAll(".section").forEach(sec => {
+        sec.classList.remove("active");
+    });
+
+    if (section === "dashboard") {
+        document.getElementById("dashboard").classList.add("active");
+    }
+
+    if (section === "history") {
+        document.getElementById("historySection").classList.add("active");
+        if (typeof loadHistoryChart === "function") {
+            loadHistoryChart();
+        }
+    }
+
+    if (section === "profile") {
+        document.getElementById("profileSection").classList.add("active");
+
+        if (currentUser) {
+            await loadUserProfile(currentUser);
+        }
+    }
+}
+</script>
+
+<script src="script.js"></script>
+
+</body>
+</html>
